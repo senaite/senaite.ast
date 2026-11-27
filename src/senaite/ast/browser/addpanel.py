@@ -22,6 +22,7 @@ from bika.lims import api
 from plone.memoize import view
 from Products.Five.browser import BrowserView
 from senaite.ast import utils
+from senaite.ast.calc import allow_empty_categories
 from senaite.ast.config import BREAKPOINTS_TABLE_KEY
 from senaite.ast.config import DISK_CONTENT_KEY
 from senaite.ast.config import METHOD_DIFFUSION_DISK_ID
@@ -78,7 +79,16 @@ class AddPanelView(BrowserView):
                     self.add_mic_analysis(microorganism, antibiotics)
 
             # Create/Update the sensitivity result analysis
-            self.add_ast_analysis(RESISTANCE_KEY, microorganism, antibiotics)
+            sensitivity = self.add_ast_analysis(RESISTANCE_KEY, microorganism,
+                                                antibiotics)
+
+            # Without a breakpoints table, or without a zone diameter or MIC,
+            # there is nothing to infer the sensitivity categories from. No
+            # result triggers the calculation then, so empty values must be
+            # allowed here for the categories to be set by hand
+            group = utils.get_ast_group(sensitivity)
+            if not utils.can_infer_categories(group):
+                allow_empty_categories(sensitivity)
 
             # Create/Update the selective reporting analyses
             if panel.selective_reporting:

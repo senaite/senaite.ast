@@ -108,16 +108,17 @@ def calc_sensitivity_categories(analysis):
         # Sensitivity category submitted already, nothing to do here!
         return None
 
-    # Extract the counterpart analyses
-    breakpoints_analysis = analyses.get(BREAKPOINTS_TABLE_KEY)
-    target_analysis = analyses.get(ZONE_SIZE_KEY) or analyses.get(MIC_KEY)
-    if not all([breakpoints_analysis, target_analysis]):
+    if not utils.can_infer_categories(analyses):
         # Without a breakpoints table, or without a zone diameter or MIC to
         # read, there is nothing to infer a sensitivity category from. The
         # categories are set by hand then, so empty values are allowed for
         # the analysis to be submitted
         allow_empty_categories(sensitivity)
         return None
+
+    # Extract the counterpart analyses
+    breakpoints_analysis = analyses.get(BREAKPOINTS_TABLE_KEY)
+    target_analysis = analyses.get(ZONE_SIZE_KEY) or analyses.get(MIC_KEY)
 
     # Get the method used (MIC or Zone size)
     ast_method = target_analysis.getKeyword()
