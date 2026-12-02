@@ -28,12 +28,15 @@ Needed Imports:
     >>> from senaite.ast.config import BREAKPOINTS_TABLE_KEY
     >>> from senaite.ast.config import IDENTIFICATION_KEY
     >>> from senaite.ast.config import METHOD_DIFFUSION_DISK_ID
+    >>> from senaite.ast.config import METHOD_MIC_ID
+    >>> from senaite.ast.config import MIC_KEY
     >>> from senaite.ast.config import RESISTANCE_KEY
     >>> from senaite.ast.config import ZONE_SIZE_KEY
     >>> from senaite.ast.utils import create_ast_analyses
     >>> from senaite.ast.utils import get_ast_group
     >>> from senaite.ast.utils import get_service
     >>> from senaite.ast.utils import get_sensitivity_category_value
+    >>> from zope.annotation.interfaces import IAnnotations
 
 Variables:
 
@@ -285,6 +288,46 @@ And a category the user sets by hand is kept when results are saved again:
     True
 
 
+No zone diameter nor MIC analysis
+.................................
+
+The other way round, a breakpoints table can be selected for the antibiotics
+while no zone diameter or MIC is captured. The calculation runs when the
+selection is saved, but there is no value to infer a category from, so the
+empty values are allowed:
+
+    >>> sample = new_sample([gram])
+    >>> no_target_keywords = [BREAKPOINTS_TABLE_KEY, RESISTANCE_KEY]
+    >>> ast_analyses = create_ast_analyses(
+    ...     sample, no_target_keywords, ecoli, [amx, cip])
+    >>> group = get_ast_group(ast_analyses[0])
+    >>> ZONE_SIZE_KEY in group or MIC_KEY in group
+    False
+
+    >>> sensitivity = group[RESISTANCE_KEY]
+    >>> get_interim(sensitivity, "AMX").get("allow_empty")
+
+Select the breakpoints table for the antibiotic that has one and save it:
+
+    >>> breakpoints = group[BREAKPOINTS_TABLE_KEY]
+    >>> interims = breakpoints.getInterimFields()
+    >>> for interim in interims:
+    ...     if interim["keyword"] == "AMX":
+    ...         interim["value"] = api.get_uid(bp_table)
+    >>> breakpoints.setInterimFields(interims)
+    >>> breakpoints.calculateResult(override=True)
+    True
+
+    >>> get_interim(sensitivity, "AMX").get("allow_empty")
+    True
+
+    >>> get_interim(sensitivity, "CIP").get("allow_empty")
+    True
+
+    >>> isTransitionAllowed(sensitivity, "submit")
+    True
+
+
 Analyses added through a panel
 ..............................
 
@@ -304,18 +347,24 @@ to be added:
     ...     identification.setResult([str(options[0]["ResultValue"])])
     ...     return sample
 
-    >>> def new_panel(title, breakpoints_table=None, zone_size=False):
+    >>> def new_panel(title, breakpoints_table=None, zone_size=False,
+    ...               method=METHOD_DIFFUSION_DISK_ID, mic_value=False):
     ...     panel = api.create(bika_setup.astpanels, "ASTPanel", title=title)
     ...     panel.microorganisms = [api.get_uid(ecoli)]
     ...     panel.antibiotics = [api.get_uid(amx), api.get_uid(cip)]
     ...     panel.breakpoints_table = breakpoints_table
-    ...     panel.method = METHOD_DIFFUSION_DISK_ID
+    ...     panel.method = method
     ...     panel.disk_content = False
     ...     panel.zone_size = zone_size
+    ...     panel.mic_value = mic_value
     ...     panel.selective_reporting = False
     ...     return panel
 
+Each panel is added in a request of its own, so the analyses the view looks up
+are not taken from the cache of a previous one:
+
     >>> def add_panel(sample, panel):
+    ...     IAnnotations(request).pop("plone.memoize", None)
     ...     request.form["panel_uid"] = api.get_uid(panel)
     ...     view = AddPanelView(sample, request)
     ...     return view()
@@ -376,19 +425,122 @@ inferred:
     True
 
 A panel with both a breakpoints table and zone diameter leaves the empty
-values to the calculation, so the categories are still required until they
-are inferred or set:
+values to the calculation. No zone diameter is entered yet, so the categories
+are still required until they are inferred or set:
 
-    >>> panel = new_panel("Complete", breakpoints_table=[api.get_uid(bp_table)], zone_size=True)
+    >>> complete = new_panel("Complete", breakpoints_table=[api.get_uid(bp_table)], zone_size=True)
     >>> sample = new_identified_sample()
-    >>> add_panel(sample, panel)
+    >>> add_panel(sample, complete)
     '1 objects affected'
 
     >>> sensitivity = get_sensitivity(sample)
     >>> get_interim(sensitivity, "AMX").get("allow_empty")
+    False
 
     >>> sensitivity.calculateResult(override=True)
     True
 
     >>> isTransitionAllowed(sensitivity, "submit")
     False
+
+The same applies to the MIC method. Without a breakpoints table there is
+nothing to infer a category from:
+
+    >>> panel = new_panel("MIC without breakpoints table", method=METHOD_MIC_ID, mic_value=True)
+    >>> sample = new_identified_sample()
+    >>> add_panel(sample, panel)
+    '1 objects affected'
+
+    >>> sensitivity = get_sensitivity(sample)
+    >>> MIC_KEY in get_ast_group(sensitivity)
+    True
+
+    >>> get_interim(sensitivity, "AMX").get("allow_empty")
+    True
+
+    >>> get_interim(sensitivity, "CIP").get("allow_empty")
+    True
+
+While with a breakpoints table, the categories are required until a MIC is
+entered:
+
+    >>> panel = new_panel("MIC", breakpoints_table=[api.get_uid(bp_table)], method=METHOD_MIC_ID, mic_value=True)
+    >>> sample = new_identified_sample()
+    >>> add_panel(sample, panel)
+    '1 objects affected'
+
+    >>> sensitivity = get_sensitivity(sample)
+    >>> get_interim(sensitivity, "AMX").get("allow_empty")
+    False
+
+    >>> get_interim(sensitivity, "CIP").get("allow_empty")
+    False
+
+
+A panel added after another one
+...............................
+
+A second panel can complete the group of a first one. The empty values the
+first panel allowed must not stick then, or the categories could be
+submitted empty before the zone diameters are entered, and they would never
+be inferred afterwards.
+
+A first panel without breakpoints table nor zone diameter allows the empty
+values:
+
+    >>> sample = new_identified_sample()
+    >>> add_panel(sample, new_panel("First, categories only"))
+    '1 objects affected'
+
+    >>> sensitivity = get_sensitivity(sample)
+    >>> get_interim(sensitivity, "AMX").get("allow_empty")
+    True
+
+A second panel with the breakpoints table and the zone diameter makes the
+categories required again:
+
+    >>> add_panel(sample, complete)
+    '1 objects affected'
+
+The sensitivity category analysis of the first panel is reused:
+
+    >>> len(sample.getAnalyses(getKeyword=RESISTANCE_KEY))
+    1
+
+    >>> group = get_ast_group(sensitivity)
+    >>> sorted(group.keys()) == sorted([BREAKPOINTS_TABLE_KEY, ZONE_SIZE_KEY, RESISTANCE_KEY])
+    True
+
+    >>> get_interim(sensitivity, "AMX").get("allow_empty")
+    False
+
+    >>> get_interim(sensitivity, "CIP").get("allow_empty")
+    False
+
+    >>> sensitivity.calculateResult(override=True)
+    True
+
+    >>> isTransitionAllowed(sensitivity, "submit")
+    False
+
+Once the zone diameters are entered, the category is inferred for the
+antibiotic with a breakpoint, and the empty value is allowed for the one
+without:
+
+    >>> zone = group[ZONE_SIZE_KEY]
+    >>> set_zone_sizes(zone, "20")
+    >>> zone.calculateResult(override=True)
+    True
+
+    >>> cat = get_interim(sensitivity, "AMX").get("value")
+    >>> cat == get_sensitivity_category_value("S")
+    True
+
+    >>> get_interim(sensitivity, "AMX").get("allow_empty")
+    False
+
+    >>> get_interim(sensitivity, "CIP").get("allow_empty")
+    True
+
+    >>> isTransitionAllowed(sensitivity, "submit")
+    True

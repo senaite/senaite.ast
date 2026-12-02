@@ -23,6 +23,7 @@ from plone.memoize import view
 from Products.Five.browser import BrowserView
 from senaite.ast import utils
 from senaite.ast.calc import allow_empty_categories
+from senaite.ast.calc import calc_sensitivity_categories
 from senaite.ast.config import BREAKPOINTS_TABLE_KEY
 from senaite.ast.config import DISK_CONTENT_KEY
 from senaite.ast.config import METHOD_DIFFUSION_DISK_ID
@@ -85,9 +86,14 @@ class AddPanelView(BrowserView):
             # Without a breakpoints table, or without a zone diameter or MIC,
             # there is nothing to infer the sensitivity categories from. No
             # result triggers the calculation then, so empty values must be
-            # allowed here for the categories to be set by hand
+            # allowed here for the categories to be set by hand. Otherwise,
+            # run the calculation, so that the empty values a panel added
+            # before allowed do not stick now that the categories can be
+            # inferred
             group = utils.get_ast_group(sensitivity)
-            if not utils.can_infer_categories(group):
+            if utils.can_infer_categories(group):
+                calc_sensitivity_categories(group[BREAKPOINTS_TABLE_KEY])
+            else:
                 allow_empty_categories(sensitivity)
 
             # Create/Update the selective reporting analyses
