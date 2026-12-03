@@ -406,6 +406,22 @@ def get_ast_group(analysis):
     return dict(zip(keywords, analyses))
 
 
+def can_infer_categories(group):
+    """Returns whether the sensitivity categories can be inferred for the
+    group of AST analyses passed-in
+
+    A category is inferred from the breakpoint of the selected breakpoints
+    table and the zone diameter or MIC value, so the group needs both an
+    analysis for the selection of the breakpoints table and one holding the
+    zone diameter or the MIC value
+
+    :param group: dict of keyword -> analysis, as returned by `get_ast_group`
+    """
+    breakpoints = group.get(BREAKPOINTS_TABLE_KEY)
+    target = group.get(ZONE_SIZE_KEY) or group.get(MIC_KEY)
+    return all([breakpoints, target])
+
+
 def get_identified_microorganisms(sample):
     """Returns the identified microorganisms from the sample passed-in. It
     resolves the microorganisms by looking to the results of the
