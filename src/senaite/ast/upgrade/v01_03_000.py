@@ -19,10 +19,12 @@
 # Some rights reserved, see README and LICENSE.
 
 from bika.lims import api
+from senaite.ast import calc
 from senaite.ast import logger
 from senaite.ast import PRODUCT_NAME
 from senaite.ast.config import AST_POINT_OF_CAPTURE
 from senaite.ast.config import REPORT_EXTRAPOLATED_KEY
+from senaite.core.api.calculation import allow_module
 from senaite.core.catalog import ANALYSIS_CATALOG
 from senaite.core.upgrade import upgradestep
 from senaite.core.upgrade.utils import UpgradeUtils
@@ -49,6 +51,17 @@ def upgrade(tool):
 
     logger.info("{0} upgraded to version {1}".format(PRODUCT_NAME, version))
     return True
+
+
+def allow_calculation_module(tool):
+    """Allows calculations to import from `senaite.ast.calc`
+
+    The AST calculation imports `calc_ast` from it
+    """
+    module = calc.__name__
+    logger.info("Allow calculations to import from {} ...".format(module))
+    allow_module(module)
+    logger.info("Allow calculations to import from {} [DONE]".format(module))
 
 
 def set_ast_analyses_scientific_name(tool):
